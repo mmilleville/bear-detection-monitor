@@ -1,0 +1,12 @@
+{
+  "name": "bear-detection-monitor",
+  "version": "1.0.0",
+  "description": "Polls HuntControl trail cameras for bear detections and sends push notifications via ntfy.sh",
+  "main": "monitor.js",
+  "scripts": {
+    "start": "node monitor.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}

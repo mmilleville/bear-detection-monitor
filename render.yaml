@@ -1,0 +1,20 @@
+services:
+  - type: worker
+    name: bear-detection-monitor
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: node monitor.js
+    envVars:
+      - key: HUNTCONTROL_USERNAME
+        sync: false
+      - key: HUNTCONTROL_PASSWORD
+        sync: false
+      - key: NTFY_TOPIC
+        sync: false
+      - key: POLL_INTERVAL_MINUTES
+        value: "5"
+    disk:
+      name: state
+      mountPath: /app
+      sizeGB: 1
