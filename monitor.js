@@ -98,7 +98,7 @@ async function sendNotification(images) {
   const camera = latest.camera_name || latest.camera_id || 'unknown camera';
   const time = latest.time;
   const title = `Bear detected on ${camera}!`;
-  const msg = `${count} new bear detection${count > 1 ? 's' : ''}.\nCamera: ${camera}\nTime: ${time}`;
+  const msg = `${count} new bear detection${count > 1 ? 's' : ''}. Camera: ${camera} at ${time}`;
 
   // Fetch the actual image to attach to the notification
   let imageBytes = null;
