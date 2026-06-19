@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const BASE_API = 'https://member.huntcontrol.com/api_react_token_v3';
+const IMAGE_CDN = 'https://d7s85wyrr26qk.cloudfront.net';
 const STATE_FILE = path.join(__dirname, 'last_seen.json');
 const POLL_INTERVAL_MS = (parseInt(process.env.POLL_INTERVAL_MINUTES) || 5) * 60 * 1000;
 
@@ -18,19 +19,34 @@ if (!HUNTCONTROL_USERNAME || !HUNTCONTROL_PASSWORD || !NTFY_TOPIC) {
   process.exit(1);
 }
 
-function request(url, options = {}, body = null) {
+function request(url, options = {}, body = null, binary = false) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
     const lib = parsed.protocol === 'https:' ? https : http;
     const req = lib.request(url, options, res => {
-      let data = '';
-      res.on('data', chunk => { data += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode, body: data }));
+      const chunks = [];
+      res.on('data', chunk => { chunks.push(chunk); });
+      res.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        resolve({ status: res.statusCode, headers: res.headers, body: binary ? buf : buf.toString() });
+      });
     });
     req.on('error', reject);
     if (body) req.write(body);
     req.end();
   });
+}
+
+async function fetchImageBytes(imageName) {
+  const url = `${IMAGE_CDN}/${imageName}`;
+  const res = await request(url, {
+    headers: {
+      'Referer': 'https://v2.huntcontrol.com/',
+      'User-Agent': 'Mozilla/5.0',
+    },
+  }, null, true);
+  if (res.status !== 200) throw new Error(`Image fetch failed: ${res.status} ${url}`);
+  return res.body;
 }
 
 async function login() {
@@ -81,25 +97,56 @@ async function sendNotification(images) {
   const latest = images[0];
   const camera = latest.camera_name || latest.camera_id || 'unknown camera';
   const time = latest.time;
-  const title = `Bear detected on trail cam!`;
-  const msg = `${count} new bear detection${count > 1 ? 's' : ''}. Latest: ${camera} at ${time}`;
+  const title = `Bear detected on ${camera}!`;
+  const msg = `${count} new bear detection${count > 1 ? 's' : ''}.\nCamera: ${camera}\nTime: ${time}`;
 
-  const body = msg;
-  const res = await request(`https://ntfy.sh/${NTFY_TOPIC}`, {
-    method: 'POST',
-    headers: {
-      'Title': title,
-      'Priority': 'high',
-      'Tags': 'bear,🐻',
-      'Content-Type': 'text/plain',
-      'Content-Length': Buffer.byteLength(body),
-    },
-  }, body);
-
-  if (res.status < 200 || res.status >= 300) {
-    throw new Error(`ntfy notification failed: ${res.status} ${res.body}`);
+  // Fetch the actual image to attach to the notification
+  let imageBytes = null;
+  try {
+    imageBytes = await fetchImageBytes(latest.image_name);
+    console.log(`[${now()}] Fetched image: ${latest.image_name} (${imageBytes.length} bytes)`);
+  } catch (err) {
+    console.warn(`[${now()}] Could not fetch image: ${err.message}`);
   }
-  console.log(`[${now()}] Notification sent: ${msg}`);
+
+  if (imageBytes) {
+    // Send image as attachment — ntfy renders it inline on mobile
+    const filename = latest.image_name.split('/').pop();
+    const res = await request(`https://ntfy.sh/${NTFY_TOPIC}`, {
+      method: 'POST',
+      headers: {
+        'Title': title,
+        'Message': msg,
+        'Priority': 'high',
+        'Tags': 'bear',
+        'Filename': filename,
+        'Content-Type': 'image/jpeg',
+        'Content-Length': imageBytes.length,
+      },
+    }, imageBytes);
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`ntfy notification failed: ${res.status} ${res.body}`);
+    }
+  } else {
+    // Fallback: text-only notification with image URL
+    const imageUrl = `${IMAGE_CDN}/${latest.image_name}`;
+    const body = `${msg}\n${imageUrl}`;
+    const res = await request(`https://ntfy.sh/${NTFY_TOPIC}`, {
+      method: 'POST',
+      headers: {
+        'Title': title,
+        'Priority': 'high',
+        'Tags': 'bear',
+        'Content-Type': 'text/plain',
+        'Content-Length': Buffer.byteLength(body),
+      },
+    }, body);
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`ntfy notification failed: ${res.status} ${res.body}`);
+    }
+  }
+
+  console.log(`[${now()}] Notification sent: ${msg.replace('\n', ' | ')}`);
 }
 
 function loadState() {
