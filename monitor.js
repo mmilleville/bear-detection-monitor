@@ -202,6 +202,19 @@ async function poll() {
     saveState({ lastSeenId: latestId, lastSeenTime: latestTime });
   } catch (err) {
     console.error(`[${now()}] Poll error: ${err.message}`);
+    try {
+      const body = `Error: ${err.message}`;
+      await request(`https://ntfy.sh/${NTFY_TOPIC}`, {
+        method: 'POST',
+        headers: {
+          'Title': 'Bear monitor error',
+          'Priority': 'default',
+          'Tags': 'warning',
+          'Content-Type': 'text/plain',
+          'Content-Length': Buffer.byteLength(body),
+        },
+      }, body);
+    } catch (_) { /* don't let notification failure crash the loop */ }
   }
 }
 
